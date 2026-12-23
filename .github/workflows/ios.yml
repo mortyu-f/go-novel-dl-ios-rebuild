@@ -50,6 +50,40 @@ jobs:
           echo "Go: $(go version)"
           echo "SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
 
+      - name: Test config startup diagnostics
+        run: go test ./internal/config -run '^TestLoadWithReportStartupStages
+        working-directory: tools/gio-cmd
+        run: GOWORK=off go test ./gogio -run '^TestIOSBundleMetadata$'
+
+      - name: Test WebView recovery after backgrounding
+        run: |
+          clang -std=c11 -Wall -Wextra -Werror desktop_app/testdata/webresume_test.c -o "$RUNNER_TEMP/webresume_test"
+          "$RUNNER_TEMP/webresume_test"
+
+      - name: Build unsigned iOS package
+        env:
+          IOS_UNSIGNED_ONLY: "1"
+          IOS_APP_ID: ${{ vars.IOS_APP_ID || 'com.guohuiyuan.noveldl' }}
+        run: |
+          chmod +x package_ios.sh
+          ./package_ios.sh
+
+      - name: Verify IPA and checksum
+        run: |
+          ls -lh novel-dl-ios-unsigned.ipa novel-dl-ios-unsigned.ipa.sha256
+          shasum -a 256 -c novel-dl-ios-unsigned.ipa.sha256
+          unzip -tq novel-dl-ios-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: novel-dl-ios-unsigned
+          path: |
+            novel-dl-ios-unsigned.ipa
+            novel-dl-ios-unsigned.ipa.sha256
+          retention-days: 30
+
+
       - name: Test iOS bundle metadata
         working-directory: tools/gio-cmd
         run: GOWORK=off go test ./gogio -run '^TestIOSBundleMetadata$'

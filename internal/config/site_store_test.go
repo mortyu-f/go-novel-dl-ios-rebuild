@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -248,5 +249,51 @@ func TestGeneralConfigEPUBCSSRoundTrip(t *testing.T) {
 	}
 	if cfg.General.Output.EPUBCSS != record.EPUBCSS || cfg.General.Output.EPUBCSSFile != record.EPUBCSSFile {
 		t.Fatalf("runtime output config lost EPUB CSS fields: %+v", cfg.General.Output)
+	}
+}
+
+func TestLoadWithReportStartupStages(t *testing.T) {
+	resetSiteCatalogForTest(t)
+
+	var stages []string
+	cfg, path, err := LoadWithReport("", func(stage string) {
+		stages = append(stages, stage)
+	})
+	if err != nil || cfg == nil || path == "" {
+		t.Fatalf("load with report: cfg=%v path=%q err=%v", cfg != nil, path, err)
+	}
+	want := []string{
+		"A1 · 创建默认配置",
+		"A2 · 准备通用配置",
+		"A3 · 解析数据库路径",
+		"A4 · 检查数据库文件",
+		"A5 · 创建数据库目录",
+		"A6 · 创建 SQLite Dialector",
+		"A7 · GORM 打开 SQLite 连接",
+		"A8a · 迁移书源表",
+		"A8b · 迁移配置表",
+		"A8c · 迁移标签表",
+		"A8d · 迁移书架表",
+		"A9a · 写入默认书源",
+		"A9b · 写入初始配置",
+		"A9c · 更新旧版配置",
+		"A10 · 查询通用配置",
+		"A11 · 解析通用配置",
+		"A12 · 读取书源配置",
+		"A13 · 配置读取完成",
+	}
+	if !slices.Equal(stages, want) {
+		t.Fatalf("startup stages: got %q, want %q", stages, want)
+	}
+
+	stages = nil
+	if _, _, err := LoadWithReport("", func(stage string) {
+		stages = append(stages, stage)
+	}); err != nil {
+		t.Fatalf("load existing config: %v", err)
+	}
+	want = []string{"A1 · 创建默认配置", "A2 · 准备通用配置", "A10 · 查询通用配置", "A11 · 解析通用配置", "A12 · 读取书源配置", "A13 · 配置读取完成"}
+	if !slices.Equal(stages, want) {
+		t.Fatalf("reload stages: got %q, want %q", stages, want)
 	}
 }

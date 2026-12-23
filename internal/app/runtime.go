@@ -59,7 +59,13 @@ func NewRuntime(cfg *config.Config, console *ui.Console) *Runtime {
 }
 
 func LoadOrInitConfig(console *ui.Console, explicitPath string) (*config.Config, string, error) {
-	cfg, path, err := config.Load(explicitPath)
+	return LoadOrInitConfigWithReport(console, explicitPath, nil)
+}
+
+// LoadOrInitConfigWithReport keeps configuration initialization diagnostics
+// scoped to this startup, without global callbacks or changes to the driver.
+func LoadOrInitConfigWithReport(console *ui.Console, explicitPath string, report func(string)) (*config.Config, string, error) {
+	cfg, path, err := config.LoadWithReport(explicitPath, report)
 	if err == nil {
 		return cfg, path, nil
 	}
@@ -80,7 +86,7 @@ func LoadOrInitConfig(console *ui.Console, explicitPath string) (*config.Config,
 			return nil, "", err
 		}
 		console.Successf("已完成默认配置初始化：%s", absPath)
-		return config.Load(target)
+		return config.LoadWithReport(target, report)
 	}
 
 	return nil, "", err

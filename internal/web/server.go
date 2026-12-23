@@ -205,7 +205,7 @@ func newService(configPath string, report func(string)) (*Service, error) {
 func loadService(configPath string, tasks *DownloadTaskStore, report func(string)) (*Service, error) {
 	report("A · 打开配置数据库")
 	console := ui.NewConsole(strings.NewReader(""), io.Discard, io.Discard)
-	cfg, _, err := app.LoadOrInitConfig(console, configPath)
+	cfg, _, err := app.LoadOrInitConfigWithReport(console, configPath, report)
 	if err != nil {
 		return nil, err
 	}
