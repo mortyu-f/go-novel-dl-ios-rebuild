@@ -11,20 +11,22 @@ void DLRunApplication(void);
 char *DLCopyApplicationSupportPath(void);
 void DLSetHome(const char *home, const char *script);
 void DLShowStartupResult(const char *target);
-void DLShowStartupStep(int step);
+void DLShowStartupStep(const char *message);
 */
 import "C"
 
 import (
-	"context"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"time"
 	"unsafe"
 
 	"github.com/guohuiyuan/go-novel-dl/internal/appshell"
+	"github.com/guohuiyuan/go-novel-dl/internal/web"
 )
 
 func init() {
@@ -43,44 +45,54 @@ func main() {
 //export DLStartServer
 func DLStartServer() {
 	go func() {
-		target, err := startIOSServer()
-		if err != nil {
+		home := appshell.AppURL(appshell.DefaultPort)
+		defer func() {
+			if value := recover(); value != nil {
+				log.Printf("NovelDL startup panic: %v\n%s", value, debug.Stack())
+				showStartupResult(appshell.StartupErrorDataURL(fmt.Sprint(value), home))
+			}
+		}()
+		if err := startIOSServer(home); err != nil {
 			log.Printf("NovelDL startup: %v", err)
-			target = appshell.StartupErrorDataURL(err.Error(), target)
+			showStartupResult(appshell.StartupErrorDataURL(err.Error(), home))
 		}
-		result := C.CString(target)
-		C.DLShowStartupResult(result)
-		C.free(unsafe.Pointer(result))
 	}()
 }
 
-func showStartupStep(step C.int) {
-	C.DLShowStartupStep(step)
+func showStartupResult(target string) {
+	result := C.CString(target)
+	C.DLShowStartupResult(result)
+	C.free(unsafe.Pointer(result))
+}
+
+func showStartupStep(step string) {
+	label := C.CString(step)
+	C.DLShowStartupStep(label)
+	C.free(unsafe.Pointer(label))
 	// Keep each phase visible long enough to identify it if the process exits.
 	time.Sleep(1500 * time.Millisecond)
 }
 
-func startIOSServer() (string, error) {
-	home := appshell.AppURL(appshell.DefaultPort)
-	showStartupStep(1)
+func startIOSServer(home string) error {
+	showStartupStep("读取 iOS 数据目录")
 	path := C.DLCopyApplicationSupportPath()
 	if path == nil {
-		return home, fmt.Errorf("iOS did not provide an Application Support directory")
+		return fmt.Errorf("iOS did not provide an Application Support directory")
 	}
 	dataDir := C.GoString(path)
 	C.free(unsafe.Pointer(path))
-	showStartupStep(2)
+	showStartupStep("准备本地存储")
 	if err := prepareDataDir(dataDir); err != nil {
-		return home, fmt.Errorf("prepare application data: %w", err)
+		return fmt.Errorf("prepare application data: %w", err)
 	}
 	configureLogging(dataDir)
 	if err := os.Chdir(dataDir); err != nil {
-		return home, fmt.Errorf("change to application data directory: %w", err)
+		return fmt.Errorf("change to application data directory: %w", err)
 	}
 	// The catalog already defaults to data/site_catalog.db relative to dataDir.
-	showStartupStep(3)
-
-	ctx, cancel := context.WithTimeout(context.Background(), appshell.ReadyTimeout)
-	defer cancel()
-	return appshell.StartDesktopServerAndWait(ctx, appshell.DefaultPort)
+	address := net.JoinHostPort("127.0.0.1", appshell.DefaultPort)
+	return web.StartEmbeddedAt(address, showStartupStep, func() {
+		showStartupStep("F · 本地端口已监听，打开首页")
+		showStartupResult(home)
+	})
 }

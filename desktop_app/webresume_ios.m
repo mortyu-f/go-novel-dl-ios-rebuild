@@ -242,16 +242,14 @@ void DLSetHome(const char *home, const char *script) {
     }
 }
 
-void DLShowStartupStep(int step) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSLog(@"NovelDL startup step %d", step);
-        NSArray<NSString *> *messages = @[
-            @"1/3 · 正在读取 iOS 数据目录",
-            @"2/3 · 正在准备本地存储",
-            @"3/3 · 正在启动内置 Web 服务"
-        ];
-        [DLCurrentController showStartupMessage:messages[step - 1]];
-    });
+void DLShowStartupStep(const char *message) {
+    @autoreleasepool {
+        NSString *label = [NSString stringWithUTF8String:message];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSLog(@"NovelDL startup: %@", label);
+            [DLCurrentController showStartupMessage:label];
+        });
+    }
 }
 
 void DLShowStartupResult(const char *target) {
