@@ -576,7 +576,7 @@ func TestBookDetailRendersOriginalSourceTags(t *testing.T) {
 	}
 }
 
-func TestReturnControlsAvoidFullWidthBars(t *testing.T) {
+func TestReturnControlsRemainReachable(t *testing.T) {
 	styleData, err := templateFS.ReadFile("templates/style.css")
 	if err != nil {
 		t.Fatalf("read style.css: %v", err)
@@ -585,7 +585,7 @@ func TestReturnControlsAvoidFullWidthBars(t *testing.T) {
 	for _, needle := range []string{
 		`#detailCloseButton,`,
 		`#readerDetailButton {`,
-		`#detailCloseButton { pointer-events: auto; }`,
+		`#detailCloseButton { min-height: 44px; }`,
 		`::-webkit-scrollbar:horizontal { display: none; }`,
 		`.reader-topbar {`,
 		`border-radius: 16px;`,
