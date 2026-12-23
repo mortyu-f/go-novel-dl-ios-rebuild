@@ -1,5 +1,17 @@
 # Changelog / 更新说明
 
+## 1.1.0 (310)
+
+### English
+
+- Kept the book detail Back button below the iOS status bar and visible while scrolling.
+- Gave the chapter list a single scroll area and kept the results page locked when returning from the reader to book details.
+
+### 中文
+
+- 书籍详情页的返回按钮避开 iOS 状态栏，滚动时始终可见。
+- 章节列表使用单独的滚动区域，从阅读页返回详情时继续锁住背景搜索结果页。
+
 ## 1.1.0 (309)
 
 ### English

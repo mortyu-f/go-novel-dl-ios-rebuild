@@ -2,6 +2,7 @@
 
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <math.h>
 #import <stdlib.h>
 #import <string.h>
 #import "webresume.h"
@@ -69,6 +70,34 @@ static __weak DLWebController *DLCurrentController;
     return [url.scheme isEqualToString:DLHome.scheme] &&
            [url.host isEqualToString:DLHome.host] &&
            [url.port isEqualToNumber:DLHome.port];
+}
+
+// The window can report safe-area insets even when the hosted WebView's
+// CSS environment variables are zero.
+- (void)updateWebSafeArea {
+    if (![self isLocalURL:self.web.URL]) return;
+
+    UIEdgeInsets insets = self.view.safeAreaInsets;
+    NSString *script = [NSString stringWithFormat:
+        @"(function () {"
+         "const style = document.documentElement.style;"
+         "style.setProperty('--native-safe-area-top', '%ldpx');"
+         "style.setProperty('--native-safe-area-right', '%ldpx');"
+         "style.setProperty('--native-safe-area-bottom', '%ldpx');"
+         "style.setProperty('--native-safe-area-left', '%ldpx');"
+         "})();",
+        (long)ceil(insets.top), (long)ceil(insets.right),
+        (long)ceil(insets.bottom), (long)ceil(insets.left)];
+    [self.web evaluateJavaScript:script completionHandler:nil];
+}
+
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    [self updateWebSafeArea];
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    [self updateWebSafeArea];
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {

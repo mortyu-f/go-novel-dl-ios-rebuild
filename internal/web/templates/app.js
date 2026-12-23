@@ -688,6 +688,8 @@ let sourceTagEditorTags = [];
 let sourceTagEditorPreviousFocus = null;
 let sourceTagEditorSaving = false;
 const detailOverlay = document.getElementById("detailOverlay");
+const detailScroll = document.getElementById("detailScroll");
+let detailChapterObserver = null;
 const detailBackdrop = document.getElementById("detailBackdrop");
 const detailCloseButton = document.getElementById("detailCloseButton");
 const detailContentNode = document.getElementById("detailContent");
@@ -1195,7 +1197,7 @@ function openSourceTagEditor(siteKey) {
   renderSourceTagEditor();
   hideTemporaryWarningDialog();
   sourceTagEditorOverlay.hidden = false;
-  document.body.classList.add("has-overlay");
+  syncOverlayScrollLock();
   window.requestAnimationFrame(() => sourceTagEditorInputNode.focus({ preventScroll: true }));
 }
 
@@ -1204,9 +1206,7 @@ function closeSourceTagEditor() {
   sourceTagEditorOverlay.hidden = true;
   sourceTagEditorSiteKey = "";
   sourceTagEditorTags = [];
-  if (siteConfigOverlay.hidden && detailOverlay.hidden && readerOverlay.hidden) {
-    document.body.classList.remove("has-overlay");
-  }
+  syncOverlayScrollLock();
   const focusTarget = sourceTagEditorPreviousFocus;
   sourceTagEditorPreviousFocus = null;
   if (focusTarget && focusTarget.isConnected) focusTarget.focus({ preventScroll: true });
@@ -2832,10 +2832,9 @@ function openDetailPage(result, variant, chapterPage = 1, resetScroll = false) {
   appState.activeDetailPage = chapterPage;
   appState.activeDetailPageSize = pageSize;
   detailOverlay.hidden = false;
-  document.body.classList.add("has-overlay");
+  syncOverlayScrollLock();
   scheduleAppURLSync();
-  const detailPanel = detailContentNode.closest(".detail-panel");
-  if (detailPanel && resetScroll) detailPanel.scrollTop = 0;
+  if (resetScroll) detailScroll.scrollTop = 0;
 
   const cached = appState.detailCache.get(cacheKey);
   if (cached) return renderDetail(result, activeVariant, cached, false, "");
@@ -2844,8 +2843,22 @@ function openDetailPage(result, variant, chapterPage = 1, resetScroll = false) {
   void loadDetail(result, activeVariant, cacheKey, chapterPage, pageSize);
 }
 
+function syncOverlayScrollLock() {
+  const locked = [detailOverlay, readerOverlay, siteConfigOverlay, sourceTagEditorOverlay]
+    .some((overlay) => overlay && !overlay.hidden);
+  document.documentElement.classList.toggle("has-overlay", locked);
+  document.body.classList.toggle("has-overlay", locked);
+}
+
+function stopDetailChapterObserver() {
+  if (detailChapterObserver) detailChapterObserver.disconnect();
+  detailChapterObserver = null;
+}
+
 function closeDetail() {
-  detailOverlay.hidden = true; document.body.classList.remove("has-overlay");
+  detailOverlay.hidden = true;
+  stopDetailChapterObserver();
+  syncOverlayScrollLock();
   scheduleAppURLSync();
 }
 
@@ -2958,6 +2971,7 @@ function searchDetailTag(tagText, sourceSite) {
 }
 
 function renderDetail(result, variant, detail, loading, errorMessage) {
+  stopDetailChapterObserver();
   detailContentNode.innerHTML = "";
   const activeVariant = variant || result.primary;
   const variants = Array.isArray(result.variants) && result.variants.length ? result.variants : [result.primary];
@@ -3237,10 +3251,10 @@ function renderChapterList(result, variant, chapters, chapterOffset = 0, chapter
   container.appendChild(list);
   container.appendChild(sentinel);
   if ("IntersectionObserver" in window && rendered < chapters.length) {
-    const scrollRoot = detailContentNode.closest(".detail-panel") || null;
     observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) appendBatch();
-    }, { root: scrollRoot, rootMargin: "600px 0px" });
+      if (observer === detailChapterObserver && entries.some((entry) => entry.isIntersecting)) appendBatch();
+    }, { root: detailScroll, rootMargin: "600px 0px" });
+    detailChapterObserver = observer;
     observer.observe(sentinel);
   } else {
     while (rendered < chapters.length) appendBatch();
@@ -3486,15 +3500,15 @@ function normalizeChapterPage(book, chapterPage) {
 }
 
 function isActiveDetailRequest(result, variant, chapterPage, chapterPageSize) {
-  return appState.detailResult === result
+  return !detailOverlay.hidden
+    && appState.detailResult === result
     && appState.activeDetailKey === detailKey(variant)
     && appState.activeDetailPage === chapterPage
     && appState.activeDetailPageSize === chapterPageSize;
 }
 
 function canApplyDetailFallback(result, variant, chapterPage, chapterPageSize) {
-  return Boolean(detailOverlay && !detailOverlay.hidden)
-    && isActiveDetailRequest(result, variant, chapterPage, chapterPageSize);
+  return isActiveDetailRequest(result, variant, chapterPage, chapterPageSize);
 }
 
 // ===== Chapter Reader =====
@@ -3977,7 +3991,7 @@ function openReader(chapters, index, options = {}) {
   setReaderControlsVisible(false);
   hideReaderCatalog();
 
-  document.body.classList.add("has-overlay");
+  syncOverlayScrollLock();
   readerContent.innerHTML = "";
   setReaderScrollLocked(true);
   readerContent.style.transform = "translate3d(0, 0, 0)";
@@ -4249,7 +4263,7 @@ function closeReader() {
     );
   }
   readerOverlay.hidden = true;
-  document.body.classList.remove("has-overlay");
+  syncOverlayScrollLock();
   setReaderScrollLocked(false);
   if (readerPageLayoutFrame) {
     window.cancelAnimationFrame(readerPageLayoutFrame);
@@ -6248,7 +6262,7 @@ async function openSiteConfig(options = {}) {
   hideTemporaryWarningDialog();
   activateSettingsPanel(panelKey, { scroll: false });
   siteConfigOverlay.hidden = false;
-  document.body.classList.add("has-overlay");
+  syncOverlayScrollLock();
   scheduleAppURLSync();
   setSettingsSaveStatus("");
   window.requestAnimationFrame(() => {
@@ -6272,7 +6286,7 @@ async function openSiteConfig(options = {}) {
 
 function closeSiteConfig() {
   siteConfigOverlay.hidden = true;
-  document.body.classList.remove("has-overlay");
+  syncOverlayScrollLock();
   syncAppURL();
   const focusTarget = settingsPreviousFocus;
   settingsPreviousFocus = null;
