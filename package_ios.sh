@@ -41,7 +41,7 @@ GO_GOPATH="$(go env GOPATH)"
 GO_GOMODCACHE="$(go env GOMODCACHE)"
 GO_GOCACHE="$(go env GOCACHE)"
 
-add_local_networking_exception() {
+configure_app_bundle() {
   local plist="$1/Info.plist"
   if [[ ! -f "$plist" ]]; then
     echo "ERROR: app bundle is missing Info.plist: $plist"
@@ -55,6 +55,12 @@ add_local_networking_exception() {
     /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoadsInWebContent bool true" "$plist" >/dev/null
   /usr/libexec/PlistBuddy -c "Set :NSLocalNetworkUsageDescription NovelDL 使用本地网络连接内置的书籍服务。" "$plist" >/dev/null 2>&1 || \
     /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string NovelDL 使用本地网络连接内置的书籍服务。" "$plist" >/dev/null
+  /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest dict" "$plist"
+  /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes bool false" "$plist"
+  /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations dict" "$plist"
+  /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication array" "$plist"
+  /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0 dict" "$plist"
+  /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string DLSceneDelegate" "$plist"
   plutil -lint "$plist" >/dev/null
   plutil -convert binary1 "$plist"
 
@@ -104,6 +110,11 @@ verify_app_bundle() {
   if plutil -extract UILaunchStoryboardName raw -o - "$plist" >/dev/null 2>&1 ||
      ! plutil -extract UILaunchScreen xml1 -o - "$plist" | grep -q '<dict'; then
     echo "ERROR: expected a launch screen dictionary without a storyboard." >&2
+    exit 1
+  fi
+
+  if [[ "$(plutil -extract UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication.0.UISceneDelegateClassName raw -o - "$plist")" != "DLSceneDelegate" ]]; then
+    echo "ERROR: iOS bundle is missing its scene delegate." >&2
     exit 1
   fi
 
@@ -202,7 +213,7 @@ build_unsigned_package() {
     exit 1
   fi
 
-  add_local_networking_exception "$app_dir"
+  configure_app_bundle "$app_dir"
   verify_app_bundle "$app_dir"
   (cd "$workdir" && zip -qr "$output_abs" Payload)
   verify_ipa "$output_abs"
@@ -265,7 +276,7 @@ EOF
     exit 1
   fi
 
-  add_local_networking_exception "$app_dir"
+  configure_app_bundle "$app_dir"
   verify_app_bundle "$app_dir"
 
   sign_identity="${IOS_CODESIGN_IDENTITY:-}"

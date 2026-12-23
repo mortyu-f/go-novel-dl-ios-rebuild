@@ -2,85 +2,135 @@
 
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
-#import <objc/runtime.h>
 #import "webresume.h"
 
-// Gio attaches the WKWebView directly to the window's view controller.
-// Keep recovery independent of Gio frames and the JS bridge: both may be idle.
-@interface DLWebRecovery : NSObject <WKNavigationDelegate> {
+extern void DLStartServer(void);
+
+static NSURL *DLHome;
+static NSString *DLBridgeScript;
+static NSURL *DLStartupResult;
+
+@interface DLWebController : UIViewController <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler> {
     DLResume state;
 }
-@property(nonatomic, weak) UIViewController *controller;
-@property(nonatomic, weak) WKWebView *web;
-@property(nonatomic, strong) NSURL *home;
+@property(nonatomic, strong) WKWebView *web;
 @property(nonatomic, strong) NSURL *lastPage;
+- (void)showStartupResult:(NSURL *)target;
+- (void)enteredBackground;
+- (void)becameActive;
+- (void)performAction:(DLAction)action;
 @end
 
-@implementation DLWebRecovery
+static __weak DLWebController *DLCurrentController;
 
-- (void)attach {
-    for (UIView *view in self.controller.viewIfLoaded.subviews) {
-        if (![view isKindOfClass:WKWebView.class]) continue;
-        WKWebView *web = (WKWebView *)view;
-        if (web.navigationDelegate && web.navigationDelegate != self) continue;
-        self.web = web;
-        web.navigationDelegate = self;
-        break;
+@implementation DLWebController
+
+- (void)loadView {
+    WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
+    configuration.allowsInlineMediaPlayback = YES;
+    configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    NSString *script = [@"window.callback = {novelDlAppState: function (value) {"
+                         "window.webkit.messageHandlers.novelDlAppState.postMessage(value);"
+                         "}};\n" stringByAppendingString:DLBridgeScript];
+    WKUserScript *userScript = [[WKUserScript alloc] initWithSource:script
+                                                    injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                 forMainFrameOnly:YES];
+    [configuration.userContentController addUserScript:userScript];
+    [configuration.userContentController addScriptMessageHandler:self name:@"novelDlAppState"];
+
+    self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+    self.web.navigationDelegate = self;
+    self.web.UIDelegate = self;
+    self.web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.view = self.web;
+}
+
+- (void)showStartupResult:(NSURL *)target {
+    [self loadViewIfNeeded];
+    if (target) {
+        [self.web loadRequest:[NSURLRequest requestWithURL:target]];
+    } else {
+        [self.web loadHTMLString:@"<meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+                                 "<p style='font: 17px system-ui; margin: 15vh 1.5rem'>正在启动 NovelDL…</p>"
+                         baseURL:nil];
     }
+}
+
+- (BOOL)isLocalURL:(NSURL *)url {
+    return [url.scheme isEqualToString:DLHome.scheme] &&
+           [url.host isEqualToString:DLHome.host] &&
+           [url.port isEqualToNumber:DLHome.port];
+}
+
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (![message.body isKindOfClass:NSString.class] || !message.frameInfo.mainFrame ||
+        ![self isLocalURL:message.frameInfo.request.URL]) return;
+
+    NSString *body = message.body;
+    if ([body hasPrefix:@"download:"]) {
+        NSURL *url = [NSURL URLWithString:[body substringFromIndex:9]];
+        if ([self isLocalURL:url] && [url.path isEqualToString:@"/novel/api/download-file"]) {
+            [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+        }
+    } else if ([body isEqualToString:@"update:ipa"]) {
+        NSURL *url = [NSURL URLWithString:@"https://github.com/guohuiyuan/go-novel-dl/releases/latest/download/novel-dl-ios-unsigned.ipa"];
+        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    }
+}
+
+- (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+   forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
+    if (!action.targetFrame) {
+        NSURL *url = action.request.URL;
+        if ([self isLocalURL:url]) {
+            [webView loadRequest:action.request];
+        } else if ([url.scheme isEqualToString:@"https"] || [url.scheme isEqualToString:@"http"]) {
+            [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+        }
+    }
+    return nil;
 }
 
 - (void)rememberPage {
     NSURL *url = self.web.URL;
-    if ([url.absoluteString hasPrefix:self.home.absoluteString] &&
-        ![url.path containsString:@"/api/"]) {
-        self.lastPage = url;
-    }
+    if ([self isLocalURL:url] && ![url.path containsString:@"/api/"]) self.lastPage = url;
 }
 
-- (void)background:(NSNotification *)note {
-    [self attach];
+- (void)enteredBackground {
     [self rememberPage];
     DLBackground(&state);
 }
 
-- (void)active:(NSNotification *)note {
-    [self attach];
+- (void)becameActive {
     [self performAction:DLActive(&state)];
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
-    if (webView != self.web) return;
     [self rememberPage];
-    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive)
-        DLBackground(&state);
     [self performAction:DLTerminated(&state)];
 }
 
 - (void)performAction:(DLAction)action {
     WKWebView *web = self.web;
-    if (!web || action == DLWait) return;
+    if (!web || !DLStartupResult || action == DLWait) return;
     if (action == DLExhausted) {
-        NSLog(@"WebView recovery exhausted");
+        NSLog(@"NovelDL WebView recovery exhausted");
         NSString *page = [NSString stringWithFormat:
             @"<meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-             "<p>页面恢复失败，请稍后重试。</p><a href='%@'>重新打开首页</a>", self.home.absoluteString];
+             "<p>页面恢复失败，请稍后重试。</p><a href='%@'>重新打开首页</a>", DLHome.absoluteString];
         [web loadHTMLString:page baseURL:nil];
         return;
     }
 
     unsigned ticket = state.ticket;
     if (action == DLReload) {
-        NSLog(@"Restoring local WebView (attempt %u)", state.reloads);
-        NSURL *target = state.reloads == 1 && self.lastPage ? self.lastPage : self.home;
+        NSURL *target = state.reloads == 1 && self.lastPage ? self.lastPage : DLStartupResult;
         [web loadRequest:[NSURLRequest requestWithURL:target]];
     }
-    // Allow WebKit to thaw. A responding document (including live audio)
-    // must stay intact. A killed process may never call the completion block.
+
     NSTimeInterval delay = action == DLReload ? 3.0 : 0.4;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (ticket != self->state.ticket || web != self.web) return;
-        [web setNeedsLayout];
-        [web setNeedsDisplay];
         NSString *probe = @"!!(document.body && document.body.childElementCount && "
                            "location.protocol !== 'about:' && location.protocol !== 'applewebdata:')";
         [web evaluateJavaScript:probe completionHandler:^(id value, NSError *error) {
@@ -93,25 +143,76 @@
     });
 }
 
+- (void)disconnect {
+    DLBackground(&state);
+    [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"novelDlAppState"];
+    [self.web stopLoading];
+}
+
 @end
 
-void DLWatchWebView(uintptr_t controller, const char *home) {
-    static char associationKey;
-    UIViewController *owner = (__bridge UIViewController *)(void *)controller;
-    NSString *url = [NSString stringWithUTF8String:home];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (objc_getAssociatedObject(owner, &associationKey)) return;
-        DLWebRecovery *observer = [DLWebRecovery new];
-        observer.controller = owner;
-        observer.home = [NSURL URLWithString:url];
-        objc_setAssociatedObject(owner, &associationKey, observer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        [center addObserver:observer selector:@selector(background:) name:UIApplicationDidEnterBackgroundNotification object:nil];
-        [center addObserver:observer selector:@selector(active:) name:UIApplicationDidBecomeActiveNotification object:nil];
-        [observer attach];
-        // The plugin creates its view on the first layout, after UIKitViewEvent.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            if (!observer.web) [observer attach];
+@interface DLAppDelegate : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation DLAppDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    DLStartServer();
+    return YES;
+}
+@end
+
+@interface DLSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic, strong) UIWindow *window;
+@end
+
+@implementation DLSceneDelegate
+
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session
+      options:(UISceneConnectionOptions *)options {
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+
+    DLWebController *controller = [DLWebController new];
+    DLCurrentController = controller;
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    self.window.rootViewController = controller;
+    [controller showStartupResult:DLStartupResult];
+    [self.window makeKeyAndVisible];
+}
+
+- (void)sceneDidEnterBackground:(UIScene *)scene {
+    [(DLWebController *)self.window.rootViewController enteredBackground];
+}
+
+- (void)sceneDidBecomeActive:(UIScene *)scene {
+    [(DLWebController *)self.window.rootViewController becameActive];
+}
+
+- (void)sceneDidDisconnect:(UIScene *)scene {
+    [(DLWebController *)self.window.rootViewController disconnect];
+    self.window = nil;
+}
+
+@end
+
+void DLSetHome(const char *home, const char *script) {
+    @autoreleasepool {
+        DLHome = [NSURL URLWithString:[NSString stringWithUTF8String:home]];
+        DLBridgeScript = [NSString stringWithUTF8String:script];
+    }
+}
+
+void DLShowStartupResult(const char *target) {
+    @autoreleasepool {
+        NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:target]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            DLStartupResult = url;
+            [DLCurrentController showStartupResult:url];
         });
-    });
+    }
+}
+
+void DLRunApplication(void) {
+    @autoreleasepool {
+        UIApplicationMain(0, NULL, nil, NSStringFromClass(DLAppDelegate.class));
+    }
 }
