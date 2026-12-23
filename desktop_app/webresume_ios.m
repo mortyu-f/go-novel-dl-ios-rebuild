@@ -217,6 +217,17 @@ static __weak DLWebController *DLCurrentController;
 
 @end
 
+// Resolve the app data directory through Foundation. A hosted iOS app may
+// have a usable data directory even when Go's environment does not contain HOME.
+char *DLCopyApplicationSupportPath(void) {
+    @autoreleasepool {
+        NSURL *url = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                        inDomains:NSUserDomainMask].firstObject;
+        const char *path = url.fileSystemRepresentation;
+        return path && *path ? strdup(path) : NULL;
+    }
+}
+
 void DLSetHome(const char *home, const char *script) {
     @autoreleasepool {
         DLHome = [NSURL URLWithString:[NSString stringWithUTF8String:home]];

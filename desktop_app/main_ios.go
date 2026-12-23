@@ -8,6 +8,7 @@ package main
 #include <stdlib.h>
 
 void DLRunApplication(void);
+char *DLCopyApplicationSupportPath(void);
 void DLSetHome(const char *home, const char *script);
 void DLShowStartupResult(const char *target);
 */
@@ -54,10 +55,12 @@ func DLStartServer() {
 
 func startIOSServer() (string, error) {
 	home := appshell.AppURL(appshell.DefaultPort)
-	dataDir, err := os.UserConfigDir()
-	if err != nil {
-		return home, err
+	path := C.DLCopyApplicationSupportPath()
+	if path == nil {
+		return home, fmt.Errorf("iOS did not provide an Application Support directory")
 	}
+	dataDir := C.GoString(path)
+	C.free(unsafe.Pointer(path))
 	if err := prepareDataDir(dataDir); err != nil {
 		return home, fmt.Errorf("prepare application data: %w", err)
 	}
