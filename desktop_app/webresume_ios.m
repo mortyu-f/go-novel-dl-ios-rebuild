@@ -19,6 +19,7 @@ static NSURL *DLStartupResult;
 @property(nonatomic, strong) NSURL *lastPage;
 @property(nonatomic) BOOL lightStatusBar;
 - (void)showStartupResult:(NSURL *)target;
+- (void)showStartupMessage:(NSString *)message;
 - (void)enteredBackground;
 - (void)becameActive;
 - (void)performAction:(DLAction)action;
@@ -53,10 +54,15 @@ static __weak DLWebController *DLCurrentController;
     if (target) {
         [self.web loadRequest:[NSURLRequest requestWithURL:target]];
     } else {
-        [self.web loadHTMLString:@"<meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-                                 "<p style='font: 17px system-ui; margin: 15vh 1.5rem'>正在启动 NovelDL…</p>"
-                         baseURL:nil];
+        [self showStartupMessage:@"正在启动 NovelDL…"];
     }
+}
+
+- (void)showStartupMessage:(NSString *)message {
+    NSString *page = [NSString stringWithFormat:
+        @"<meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+         "<p style='font: 17px system-ui; margin: 15vh 1.5rem'>%@</p>", message];
+    [self.web loadHTMLString:page baseURL:nil];
 }
 
 - (BOOL)isLocalURL:(NSURL *)url {
@@ -178,10 +184,6 @@ static __weak DLWebController *DLCurrentController;
 @end
 
 @implementation DLAppDelegate
-- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
-    DLStartServer();
-    return YES;
-}
 @end
 
 @interface DLSceneDelegate : UIResponder <UIWindowSceneDelegate>
@@ -200,6 +202,11 @@ static __weak DLWebController *DLCurrentController;
     self.window.rootViewController = controller;
     [controller showStartupResult:DLStartupResult];
     [self.window makeKeyAndVisible];
+
+    static dispatch_once_t startOnce;
+    dispatch_once(&startOnce, ^{
+        DLStartServer();
+    });
 }
 
 - (void)sceneDidEnterBackground:(UIScene *)scene {
@@ -233,6 +240,18 @@ void DLSetHome(const char *home, const char *script) {
         DLHome = [NSURL URLWithString:[NSString stringWithUTF8String:home]];
         DLBridgeScript = [NSString stringWithUTF8String:script];
     }
+}
+
+void DLShowStartupStep(int step) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSLog(@"NovelDL startup step %d", step);
+        NSArray<NSString *> *messages = @[
+            @"1/3 · 正在读取 iOS 数据目录",
+            @"2/3 · 正在准备本地存储",
+            @"3/3 · 正在启动内置 Web 服务"
+        ];
+        [DLCurrentController showStartupMessage:messages[step - 1]];
+    });
 }
 
 void DLShowStartupResult(const char *target) {

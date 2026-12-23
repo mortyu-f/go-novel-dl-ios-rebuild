@@ -11,6 +11,7 @@ void DLRunApplication(void);
 char *DLCopyApplicationSupportPath(void);
 void DLSetHome(const char *home, const char *script);
 void DLShowStartupResult(const char *target);
+void DLShowStartupStep(int step);
 */
 import "C"
 
@@ -19,8 +20,8 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"runtime"
+	"time"
 	"unsafe"
 
 	"github.com/guohuiyuan/go-novel-dl/internal/appshell"
@@ -53,14 +54,22 @@ func DLStartServer() {
 	}()
 }
 
+func showStartupStep(step C.int) {
+	C.DLShowStartupStep(step)
+	// Keep each phase visible long enough to identify it if the process exits.
+	time.Sleep(1500 * time.Millisecond)
+}
+
 func startIOSServer() (string, error) {
 	home := appshell.AppURL(appshell.DefaultPort)
+	showStartupStep(1)
 	path := C.DLCopyApplicationSupportPath()
 	if path == nil {
 		return home, fmt.Errorf("iOS did not provide an Application Support directory")
 	}
 	dataDir := C.GoString(path)
 	C.free(unsafe.Pointer(path))
+	showStartupStep(2)
 	if err := prepareDataDir(dataDir); err != nil {
 		return home, fmt.Errorf("prepare application data: %w", err)
 	}
@@ -68,7 +77,8 @@ func startIOSServer() (string, error) {
 	if err := os.Chdir(dataDir); err != nil {
 		return home, fmt.Errorf("change to application data directory: %w", err)
 	}
-	os.Setenv("NOVEL_DL_SITE_DB", filepath.Join(dataDir, "data", "site_catalog.db"))
+	// The catalog already defaults to data/site_catalog.db relative to dataDir.
+	showStartupStep(3)
 
 	ctx, cancel := context.WithTimeout(context.Background(), appshell.ReadyTimeout)
 	defer cancel()
