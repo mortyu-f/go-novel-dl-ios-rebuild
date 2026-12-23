@@ -242,16 +242,6 @@ void DLSetHome(const char *home, const char *script) {
     }
 }
 
-void DLShowStartupStep(const char *message) {
-    @autoreleasepool {
-        NSString *label = [NSString stringWithUTF8String:message];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSLog(@"NovelDL startup: %@", label);
-            [DLCurrentController showStartupMessage:label];
-        });
-    }
-}
-
 void DLShowStartupResult(const char *target) {
     @autoreleasepool {
         NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:target]];

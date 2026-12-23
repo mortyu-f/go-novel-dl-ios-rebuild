@@ -53,9 +53,6 @@ jobs:
           echo "Go: $(go version)"
           echo "SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
 
-      - name: Test config startup diagnostics
-        run: go test ./internal/config -run '^TestLoadWithReportStartupStages$'
-
       - name: Test iOS bundle metadata
         working-directory: tools/gio-cmd
         run: GOWORK=off go test ./gogio -run '^TestIOSBundleMetadata$'

@@ -134,17 +134,16 @@ func Start(port string, shouldOpenBrowser bool, configPath string, cliPageSize i
 // StartAt starts the Web UI on an explicit listen address. Desktop and mobile
 // shells use this to keep the embedded server on loopback only.
 func StartAt(address string, shouldOpenBrowser bool, configPath string, cliPageSize int) error {
-	return startAt(address, shouldOpenBrowser, configPath, cliPageSize, func(string) {}, nil)
+	return startAt(address, shouldOpenBrowser, configPath, cliPageSize, nil)
 }
 
-// StartEmbeddedAt reports initialization progress and calls ready once the
-// embedded router has a listening socket.
-func StartEmbeddedAt(address string, report func(string), ready func()) error {
-	return startAt(address, false, "", 0, report, ready)
+// StartEmbeddedAt calls ready once the embedded router has a listening socket.
+func StartEmbeddedAt(address string, ready func()) error {
+	return startAt(address, false, "", 0, ready)
 }
 
-func startAt(address string, shouldOpenBrowser bool, configPath string, cliPageSize int, report func(string), ready func()) error {
-	service, err := newService(configPath, report)
+func startAt(address string, shouldOpenBrowser bool, configPath string, cliPageSize int, ready func()) error {
+	service, err := newService(configPath)
 	if err != nil {
 		return err
 	}
@@ -153,7 +152,6 @@ func startAt(address string, shouldOpenBrowser bool, configPath string, cliPageS
 		service.PageSize = cliPageSize
 	}
 
-	report("D · 构建网页路由")
 	router := newRouter(service)
 	url := "http://localhost" + routeListenAddress(address) + RoutePrefix
 	if shouldOpenBrowser {
@@ -168,7 +166,6 @@ func startAt(address string, shouldOpenBrowser bool, configPath string, cliPageS
 		return router.Run(address)
 	}
 
-	report("E · 监听本地端口")
 	listener, err := net.Listen("tcp4", address)
 	if err != nil {
 		return fmt.Errorf("start embedded listener: %w", err)
@@ -189,28 +186,25 @@ func routeListenAddress(address string) string {
 	return ""
 }
 
-func newService(configPath string, report func(string)) (*Service, error) {
+func newService(configPath string) (*Service, error) {
 	tasks := NewDownloadTaskStore()
-	service, err := loadService(configPath, tasks, report)
+	service, err := loadService(configPath, tasks)
 	if err != nil {
 		return nil, err
 	}
-	report("C · 恢复下载任务")
 	if _, err := tasks.HydrateFromConfig(); err != nil {
 		fmt.Printf("warn: download task hydrate failed: %v\n", err)
 	}
 	return service, nil
 }
 
-func loadService(configPath string, tasks *DownloadTaskStore, report func(string)) (*Service, error) {
-	report("A · 打开配置数据库")
+func loadService(configPath string, tasks *DownloadTaskStore) (*Service, error) {
 	console := ui.NewConsole(strings.NewReader(""), io.Discard, io.Discard)
-	cfg, _, err := app.LoadOrInitConfigWithReport(console, configPath, report)
+	cfg, _, err := app.LoadOrInitConfig(console, configPath)
 	if err != nil {
 		return nil, err
 	}
 
-	report("B · 初始化书源与服务")
 	runtime := app.NewRuntime(cfg, console)
 	runtime.Progress = progress.NullReporter{}
 
@@ -256,7 +250,7 @@ func (live *liveService) reload() error {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	current := live.current.Load()
-	next, err := loadService(current.ConfigPath, current.Tasks, func(string) {})
+	next, err := loadService(current.ConfigPath, current.Tasks)
 	if err == nil {
 		live.current.Store(next)
 	}

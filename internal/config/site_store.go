@@ -196,65 +196,48 @@ func SiteParameterSupports() []SiteParameterSupport {
 }
 
 func ensureSiteCatalogDB() error {
-	return ensureSiteCatalogDBWithReport(func(string) {})
-}
-
-func ensureSiteCatalogDBWithReport(report func(string)) error {
 	siteCatalogOnce.Do(func() {
-		report("A3 · 解析数据库路径")
 		path := filepath.Clean(siteCatalogPath())
-		report("A4 · 检查数据库文件")
 		_, statErr := os.Stat(path)
 		firstInit := os.IsNotExist(statErr)
-		report("A5 · 创建数据库目录")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			siteCatalogErr = err
 			return
 		}
-		report("A6 · 创建 SQLite Dialector")
-		dialector := sqlitebackend.Dialector(path, true)
-		report("A7 · GORM 打开 SQLite 连接")
-		db, err := gorm.Open(dialector, &gorm.Config{})
+		db, err := gorm.Open(sqlitebackend.Dialector(path, true), &gorm.Config{})
 		if err != nil {
 			siteCatalogErr = err
 			return
 		}
-		report("A8a · 迁移书源表")
 		if err := db.AutoMigrate(&siteCatalogEntry{}); err != nil {
 			siteCatalogErr = err
 			return
 		}
-		report("A8b · 迁移配置表")
 		if err := db.AutoMigrate(&configKV{}); err != nil {
 			siteCatalogErr = err
 			return
 		}
-		report("A8c · 迁移标签表")
 		if err := db.AutoMigrate(&sourceTagEntry{}); err != nil {
 			siteCatalogErr = err
 			return
 		}
 		// History and shelf requests can arrive together on a new device.
 		// Migrate once before either request can use the database.
-		report("A8d · 迁移书架表")
 		if err := db.AutoMigrate(&bookshelfItem{}); err != nil {
 			siteCatalogErr = err
 			return
 		}
 		siteCatalogDB = db
-		report("A9a · 写入默认书源")
 		if err := seedSiteCatalog(db); err != nil {
 			siteCatalogErr = err
 			return
 		}
 		if firstInit {
-			report("A9b · 写入初始配置")
 			if err := seedFromDefaults(db); err != nil {
 				siteCatalogErr = err
 				return
 			}
 		}
-		report("A9c · 更新旧版配置")
 		if err := relaxLegacyESJLoginRequirement(db); err != nil {
 			siteCatalogErr = err
 			return
@@ -596,16 +579,10 @@ func mergeSiteCatalog(cfg *Config) error {
 }
 
 func LoadGeneralConfig() (GeneralConfigRecord, error) {
-	return loadGeneralConfigWithReport(func(string) {})
-}
-
-func loadGeneralConfigWithReport(report func(string)) (GeneralConfigRecord, error) {
-	report("A2 · 准备通用配置")
 	defaults := defaultGeneralRecord(DefaultConfig().General)
-	if err := ensureSiteCatalogDBWithReport(report); err != nil {
+	if err := ensureSiteCatalogDB(); err != nil {
 		return defaults, err
 	}
-	report("A10 · 查询通用配置")
 	var row configKV
 	if err := siteCatalogDB.Where("key = ?", generalConfigKey).Limit(1).Find(&row).Error; err != nil {
 		return defaults, err
@@ -614,7 +591,6 @@ func loadGeneralConfigWithReport(report func(string)) (GeneralConfigRecord, erro
 		return defaults, nil
 	}
 
-	report("A11 · 解析通用配置")
 	record := defaults
 	if err := json.Unmarshal([]byte(row.Value), &record); err != nil {
 		return defaults, nil
@@ -641,14 +617,10 @@ func SaveGeneralConfig(record GeneralConfigRecord) (GeneralConfigRecord, error) 
 }
 
 func mergeGeneralConfig(cfg *Config) error {
-	return mergeGeneralConfigWithReport(cfg, func(string) {})
-}
-
-func mergeGeneralConfigWithReport(cfg *Config, report func(string)) error {
 	if cfg == nil {
 		return nil
 	}
-	record, err := loadGeneralConfigWithReport(report)
+	record, err := LoadGeneralConfig()
 	if err != nil {
 		return err
 	}
