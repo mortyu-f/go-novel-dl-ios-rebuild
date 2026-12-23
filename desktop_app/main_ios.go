@@ -4,7 +4,7 @@ package main
 
 /*
 #cgo CFLAGS: -fobjc-arc -fblocks
-#cgo LDFLAGS: -framework UIKit -framework WebKit
+#cgo LDFLAGS: -framework CoreGraphics -framework Foundation -framework UIKit -framework WebKit
 #include <stdlib.h>
 
 void DLRunApplication(void);
