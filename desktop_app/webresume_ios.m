@@ -2,6 +2,8 @@
 
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <stdlib.h>
+#import <string.h>
 #import "webresume.h"
 
 extern void DLStartServer(void);
@@ -15,6 +17,7 @@ static NSURL *DLStartupResult;
 }
 @property(nonatomic, strong) WKWebView *web;
 @property(nonatomic, strong) NSURL *lastPage;
+@property(nonatomic) BOOL lightStatusBar;
 - (void)showStartupResult:(NSURL *)target;
 - (void)enteredBackground;
 - (void)becameActive;
@@ -62,6 +65,24 @@ static __weak DLWebController *DLCurrentController;
            [url.port isEqualToNumber:DLHome.port];
 }
 
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return self.lightStatusBar ? UIStatusBarStyleLightContent : UIStatusBarStyleDarkContent;
+}
+
+- (void)updateStatusBar:(NSString *)value {
+    NSString *hex = [value componentsSeparatedByString:@"|"].firstObject;
+    if (![hex hasPrefix:@"#"] || hex.length != 7) return;
+    NSScanner *scanner = [NSScanner scannerWithString:[hex substringFromIndex:1]];
+    unsigned rgb;
+    if (![scanner scanHexInt:&rgb] || !scanner.isAtEnd) return;
+
+    unsigned red = rgb >> 16;
+    unsigned green = (rgb >> 8) & 255;
+    unsigned blue = rgb & 255;
+    self.lightStatusBar = 299 * red + 587 * green + 114 * blue < 128000;
+    [self setNeedsStatusBarAppearanceUpdate];
+}
+
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
     if (![message.body isKindOfClass:NSString.class] || !message.frameInfo.mainFrame ||
         ![self isLocalURL:message.frameInfo.request.URL]) return;
@@ -72,6 +93,8 @@ static __weak DLWebController *DLCurrentController;
         if ([self isLocalURL:url] && [url.path isEqualToString:@"/novel/api/download-file"]) {
             [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
         }
+    } else if ([body hasPrefix:@"bars:"]) {
+        [self updateStatusBar:[body substringFromIndex:5]];
     } else if ([body isEqualToString:@"update:ipa"]) {
         NSURL *url = [NSURL URLWithString:@"https://github.com/guohuiyuan/go-novel-dl/releases/latest/download/novel-dl-ios-unsigned.ipa"];
         [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
@@ -213,6 +236,10 @@ void DLShowStartupResult(const char *target) {
 
 void DLRunApplication(void) {
     @autoreleasepool {
-        UIApplicationMain(0, NULL, nil, NSStringFromClass(DLAppDelegate.class));
+        const char *path = NSBundle.mainBundle.executablePath.fileSystemRepresentation;
+        char *name = strdup(path ? path : "NovelDL");
+        char *argv[] = {name, NULL};
+        UIApplicationMain(1, argv, nil, NSStringFromClass(DLAppDelegate.class));
+        free(name);
     }
 }
