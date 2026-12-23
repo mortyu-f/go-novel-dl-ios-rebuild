@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/guohuiyuan/go-novel-dl/internal/fileutil"
 	"github.com/guohuiyuan/go-novel-dl/internal/model"
+	"github.com/guohuiyuan/go-novel-dl/internal/sqlitebackend"
 )
 
 type BookSummary struct {
@@ -510,7 +510,7 @@ func (l *Library) pipelinePath(site, bookID string) string {
 }
 
 func (l *Library) writeChaptersSQLite(site, bookID, stage string, chapters []model.Chapter) error {
-	db, err := gorm.Open(sqlite.Open(l.chaptersPath(site, bookID, stage)+"?_pragma=busy_timeout(5000)"), &gorm.Config{})
+	db, err := gorm.Open(sqlitebackend.Dialector(l.chaptersPath(site, bookID, stage), false), &gorm.Config{})
 	if err != nil {
 		return err
 	}
@@ -557,7 +557,7 @@ func (l *Library) openChapters(site, bookID, stage string) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
-	return sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
+	return sqlitebackend.Open(path, false)
 }
 
 func chooseOrder(existing, fallback int) int {

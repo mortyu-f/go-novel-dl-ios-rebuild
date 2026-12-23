@@ -9,9 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/guohuiyuan/go-novel-dl/internal/sqlitebackend"
 )
 
 const (
@@ -211,7 +212,7 @@ func ensureSiteCatalogDBWithReport(report func(string)) error {
 			return
 		}
 		report("A6 · 创建 SQLite Dialector")
-		dialector := sqlite.Open(path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+		dialector := sqlitebackend.Dialector(path, true)
 		report("A7 · GORM 打开 SQLite 连接")
 		db, err := gorm.Open(dialector, &gorm.Config{})
 		if err != nil {

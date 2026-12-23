@@ -193,6 +193,7 @@ build_unsigned_package() {
   set +e
   HOME="$empty_home" GOPATH="$GO_GOPATH" GOMODCACHE="$GO_GOMODCACHE" GOCACHE="$GO_GOCACHE" "$GOGIO_BIN" -target ios \
     -buildmode exe \
+    -tags "libsqlite3 sqlite_omit_load_extension" \
     -work \
     -o "../$IOS_UNSIGNED_OUTPUT" \
     -appid "$IOS_APP_ID" \
@@ -253,6 +254,7 @@ EOF
   pushd "$SCRIPT_DIR/desktop_app" >/dev/null
   "$GOGIO_BIN" -target ios \
     -buildmode exe \
+    -tags "libsqlite3 sqlite_omit_load_extension" \
     -o "../$IOS_OUTPUT" \
     -appid "$IOS_APP_ID" \
     -name NovelDL \
